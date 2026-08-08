@@ -67,11 +67,15 @@ process: `grep -l ish.so /proc/*/maps`.
 
 | Algorithm | Accelerated | Used by |
 |---|---|---|
+| AES-256-GCM | yes | TLS (https), `ssh -c aes256-gcm@openssh.com` |
 | ChaCha20 (raw stream) | yes | ssh, scp, sftp |
 | ChaCha20-Poly1305 (AEAD) | no, deliberately | TLS (https) |
-| AES, everything else | no | TLS, disk tools |
+| Everything else | no | disk tools |
 
-ssh is the case that pays, because OpenSSH's default cipher
+"Accelerated" here means "routed to the host", which is not the same as
+"faster" -- see the measurements below before enabling either.
+
+ChaCha20 is the one that can pay off, because OpenSSH's default cipher
 `chacha20-poly1305@openssh.com` computes its stream with libcrypto's raw
 ChaCha20 and does the Poly1305 authentication in its own code. The raw stream
 is the accelerated half.
