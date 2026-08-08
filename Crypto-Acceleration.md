@@ -111,35 +111,45 @@ Appending a `[provider_sect]` listing only `ish` therefore silently drops the
 default provider and takes the RNG down with it. The stock config warns about
 this in a comment, and the installer edits existing sections in place instead.
 
-## Measure before you rely on it
+## Measure before you enable it: it is usually a loss
 
-Pushing a 64 MiB file with `scp` to an A10X iPad (iSH-AOK 546, arm64 Devuan
-root, OpenSSH 10.0p2):
+Two devices, same source, 64 MiB `scp`, cipher pinned, arms interleaved,
+median of 3:
 
-| cipher | accelerated | MB/s |
-|---|---|---|
-| chacha20-poly1305 | no | 3.47 |
-| chacha20-poly1305 | yes | 4.70 |
-| aes256-gcm | no | 8.07 |
+| cipher | A10X stock | A10X accel | M4 stock | M4 accel |
+|---|---|---|---|---|
+| chacha20-poly1305 | 4.11 | **5.53** (1.35x) | **32.36** | 29.82 (0.92x) |
+| aes256-gcm | **9.58** | 9.31 (0.97x) | **50.72** | 28.07 (0.55x) |
 
-The accelerator is a real gain for ssh, but on that hardware **AES-256-GCM is
-faster than accelerated ChaCha20 with no accelerator at all**, because the
-guest advertises the ARMv8 crypto instructions and the JIT maps them
-efficiently. OpenSSH prefers ChaCha20 by default, so the stock configuration
-picks the slower option. If throughput is what you care about:
+A10X = iPad Pro 12.9" 2nd gen over Lightning, M4 = iPad Pro 11" over USB-C.
 
-```sh
-scp -c aes256-gcm@openssh.com bigfile user@host:/path
-```
+**The accelerator is syscall-bound, not crypto-bound.** The host runs
+AES-256-GCM at about 742 MB/s, but one syscall per 16 KiB record delivers only
+24 MB/s on the A10X and 54 MB/s on the M4. Almost none of that is the cipher;
+it is the round trip and the walk over guest memory, and since that cost is
+itself emulated, the ceiling scales with the device.
 
-or put `Ciphers aes256-gcm@openssh.com` in `~/.ssh/config`.
+So acceleration wins exactly when the guest's emulated cipher is slower than
+the accelerator's ceiling on that device:
 
-Measure on your own device before assuming any of this carries over. Those
-numbers are one ten-year-old iPad over one link, and the transfer was partly
-limited by the link itself, which managed about 14.9 MB/s with no encryption
-at all. The cipher speedup is 2.2x while the scp speedup is only 1.36x,
-because the rest of that transfer is emulated Poly1305 and protocol overhead
-that the accelerator does not touch.
+| case | emulated | accel ceiling | outcome |
+|---|---|---|---|
+| A10X chacha20 | 8.9 | 21.9 | win, 2.1x |
+| A10X aes-256-gcm | 22.5 | 24.3 | wash |
+| M4 chacha20 | 126 | 98.7 | loss |
+| M4 aes-256-gcm | 255 | 54.0 | heavy loss |
+
+Practically:
+
+- **The fastest setup on both devices is `aes256-gcm` with the accelerator
+  off**: 9.58 MB/s on the A10X, 50.72 on the M4. Put
+  `Ciphers aes256-gcm@openssh.com` in `~/.ssh/config`.
+- **Leave the accelerator off on modern hardware.** On the M4 it costs 8% on
+  ChaCha20 and 45% on AES-256-GCM.
+- Enable it on an old device that must use ChaCha20. That is about it.
+
+Measure your own hardware before trusting the numbers. The rule above transfers
+better than the figures do.
 
 ## Where the code lives
 
