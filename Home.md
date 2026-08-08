@@ -1,5 +1,9 @@
 Welcome to the ish-AOK wiki!
 
+## Pages
+
+- [Crypto Acceleration](Crypto-Acceleration) - enabling the host-native cipher fast path for ssh/scp, and what it is actually worth
+
 # Introduction
 This document is intended to detail what I've learned in the process of contributing code to iSH and may own iSH-AOK fork.  It is not meant to be a guide to coding style.  The only goal is to detail the process of creating a clean Pull Request (PR) that can be submitted for consideration by the lead developers.
 
