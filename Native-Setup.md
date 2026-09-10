@@ -1,0 +1,225 @@
+# Setting up native programs
+
+[native-programs.md](Native-Programs) explains what a native program is and
+why it is fast. This page is the practical half: getting them onto your `PATH`,
+making one your login shell, and backing out again.
+
+There is a near neighbour with a different job. `/AOK/tools/persist-links.sh`
+has the same shape — same `--list`, `--remove`, `--force`, same per-root
+caveat — but it links **your own** programs out of `/AOK/persist/bin`, so it can
+never shadow a distro command you did not choose to shadow. See
+[persist.md](Persist). This page is only about the app's programs.
+
+Nothing here is required. `/AOK/native` is always present, and you can always
+run a native program by its full path without setting anything up at all:
+
+```sh
+/AOK/native/bash --version
+/AOK/native/smallclue wc -l /etc/passwd
+```
+
+What the setup does is let you type `wc` and `ssh` and get the native ones.
+
+## The one command
+
+```sh
+sh /AOK/tools/native-links.sh
+```
+
+No `sudo` — a stock Alpine or Devuan root does not have it installed, and the
+app logs you in as root anyway. If you have added `sudo` and are running as
+someone else, prefix it.
+
+That creates a symlink per applet in `/usr/local/native-bin`, puts that
+directory first on your `PATH`, and switches the UID 1000 user's login shell to
+a native one. On a current build it links about 110 applets and skips a couple
+of dozen it knows do not work.
+
+It links the **standalone** native programs too, not only SmallCLUE's applets —
+`bash`, `zsh`, [`motepad`](motepad), `hx` and the `bmm`/`bmt` benchmarks each
+get a link pointing at their own file. It enumerates `/AOK/native` rather than
+naming them, so a program this build does not have is simply absent. Three names
+are deliberately left out: `smallclue` itself (its applets are linked by name,
+so a bare `smallclue` link would only print the banner), `zsh-multio` (an
+internal helper, not a second shell), and `rust-probe` (a diagnostic nobody
+types). Exclusion there is not a judgement about whether the program works.
+
+Look before you leap — `--list` changes nothing and prints exactly what would
+happen:
+
+```sh
+sh /AOK/tools/native-links.sh --list
+```
+
+The last lines are the summary worth reading:
+
+```
+would link 110 applet(s) and 6 program(s), leave 0 in place, skip 20 excluded, 0 already linked, unlink 0 now-excluded
+  would put /usr/local/native-bin first on PATH via /etc/profile.d/05-aok-native-bin.sh
+  would make zsh read it too, via /etc/zprofile
+  nu already uses /AOK/native/bash
+```
+
+**Do this once per root.** The links live in the root's own `/usr/local`, and
+the PATH snippet in its `/etc/profile.d`, so a second root — or one you install
+later — starts out without them. `/AOK/native` itself is the same everywhere,
+since it is part of the app rather than of any root.
+
+## Choosing the shell
+
+The script switches **the UID 1000 user's** login shell — not root's, and not
+necessarily yours. That is worth saying out loud: the app logs you in as root by
+default, so on a stock setup this step changes a user you may never log in as,
+and you will not notice it. On the bundled roots that user is `nu`; check with
+`getent passwd 1000`.
+
+By default it picks `/AOK/native/bash` when that exists and `/AOK/native/zsh`
+otherwise. Say so explicitly with `--shell`:
+
+```sh
+sh /AOK/tools/native-links.sh --shell zsh        # native zsh
+sh /AOK/tools/native-links.sh --shell bash       # native bash
+sh /AOK/tools/native-links.sh --shell /bin/ash   # an absolute path is taken as given
+sh /AOK/tools/native-links.sh --no-shell         # link the applets, leave the shell alone
+```
+
+The previous shell is recorded in `/etc/aok-native-shell.prev`, so `--remove`
+can put it back.
+
+To check what you are actually running right now, ask the shell where it came
+from:
+
+```sh
+echo $BASH          # bash:  /AOK/native/bash
+echo $ZSH_ARGZERO   # zsh:   /AOK/native/zsh
+```
+
+`echo $0` works for a shell you invoked by name, but a *login* shell
+conventionally reports `-bash`, which tells you nothing about which bash it is.
+`/proc/self/exe` will not tell you either — a native program has no guest image
+of its own, so that link still points at the last guest binary the task loaded.
+
+## Options
+
+| option | effect |
+|---|---|
+| `--list` | show what would happen, change nothing |
+| `--remove` | remove the links, restore the login shell, delete the PATH file |
+| `--no-path` | create the links but leave `PATH` alone |
+| `--no-shell` | leave the login shell alone |
+| `--shell S` | `bash`, `zsh`, or an absolute path |
+| `--all` | include applets that are known not to work in this build |
+| `--force` | replace files that are not our own symlinks |
+| `--help` | the above, from the script itself |
+
+A trailing argument picks a different directory:
+
+```sh
+sh /AOK/tools/native-links.sh /usr/local/bin
+```
+
+That puts the links ahead of your distro's own `/usr/local/bin` entries too,
+which is more shadowing than the default, not less.
+
+## Colour
+
+The applets that paint their output — `ls`, `grep`, `ps`, `top`, `df`, `cal`,
+`watch`, `rm`'s confirmation prompt, the usage listing, and
+[md](md) — share one colour policy, so they all answer to the same
+switches:
+
+```sh
+NO_COLOR=1 ls          # no escape sequences from any of them
+TERM=dumb ls           # likewise; an unset TERM counts too
+```
+
+Colour is also dropped automatically when output is piped or redirected rather
+than going to a terminal, which is what you want inside a script without having
+to set anything.
+
+`ls` and `grep` take `--color` on top of that, and it is the stronger signal:
+
+| form | behaviour |
+|---|---|
+| `--color=never` | never colour — wins over everything |
+| `--color=always` | always colour — outranks `NO_COLOR` and `TERM` |
+| `--color=auto` | colour only on a terminal, and only if `NO_COLOR`/`TERM` allow |
+
+**`auto` is the default here**, unlike GNU `ls`, which defaults to no colour
+until you ask. A script that wants bytes rather than escapes should redirect,
+set `NO_COLOR=1`, or pass `--color=never` — and one that wants colour *through*
+a pipe needs `--color=always`.
+
+Screen clears, cursor positioning and terminal resets are not colour, and
+`NO_COLOR` does not disable them. That is what the variable means: a program
+should stop colouring, not stop drawing.
+
+## Backing out
+
+```sh
+sh /AOK/tools/native-links.sh --remove
+```
+
+That removes every link it owns, restores the login shell it saved, and deletes
+`/etc/profile.d/05-aok-native-bin.sh`. It removes any symlink in that directory
+pointing **anywhere into `/AOK/native`** — not just SmallCLUE's applets, but the
+standalone programs too, and that includes a link you made to `/AOK/native/bash`
+or `/AOK/native/hx` by hand: the script now creates those itself, so it treats
+them as its own. A real file is never touched, nor is a symlink pointing
+anywhere outside `/AOK/native`, and only the top level of the directory is
+scanned. Keep a link you want to survive outside the link directory. Pass the same directory you installed into if it was not the default. The
+PATH change goes away at your next login.
+
+`--list` applies here too: `--list --remove` prints every link, file and shell
+change the removal would make, and makes none of them.
+
+For a single stubborn command, `--no-path` is the softer version: the links stay
+usable by full path, and nothing is shadowed.
+
+## When something behaves oddly
+
+The applets are *smaller* implementations, not drop-in replacements, and the
+places they diverge tend to be individual flags rather than whole commands. A
+script that has always worked can fail on one option while the command itself is
+plainly present and working — that is the shape this problem takes.
+
+The excluded list is **measured** — each applet was run and its behaviour
+recorded — rather than predicted from the sources; `tools/native-applet-audit.py`
+exists, but the script's own comments are explicit that it is a hint about where
+to look and not the authority, having flagged several applets that turned out to
+work. A second, runtime probe covers applets whose availability depends on the
+build. So applets that cannot work are not linked in the first place. If one that
+*is* linked misbehaves:
+
+```sh
+command -v wc                  # which one am I actually getting?
+/usr/local/native-bin/wc ...   # the native one, explicitly
+/bin/wc ...                    # the distro's, explicitly
+```
+
+and if the answer is "the native one is wrong for my case", `--no-path` or
+`--remove` are the fixes. There is no runtime switch that disables native
+dispatch for a program that is compiled in; the links are the control.
+
+Two things that are *not* faults:
+
+- **ktop shows the wrong ARCH** next to a native program. Expected — see
+  [native-programs.md](Native-Programs).
+- **The crypto accelerator does nothing for native `ssh`.** Also expected: it is
+  built without OpenSSL, so an OpenSSL provider cannot reach it. See
+  [crypto-accel.md](Crypto-Acceleration).
+
+## Re-run it after
+
+- installing a new root (the links are per-root),
+- a package upgrade that replaced something in your link directory,
+- an app update that adds or removes native programs.
+
+Re-running is safe: the script is idempotent, will not stack the PATH entry, and
+`--list` will show you the delta first. It also removes links for applets that
+have since been excluded, so an old link cannot go on shadowing a working
+command forever.
+
+---
+
+*This page is generated from `opt/AOK/docs/native-setup.md` in the [iSH-AOK repository](https://github.com/emkey1/ish-AOK/blob/working/opt/AOK/docs/native-setup.md), which is what the app compiles in and serves at `/AOK/docs`. Edits made here are noticed rather than overwritten, but they have to be carried back into the repository to reach the app.*

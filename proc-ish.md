@@ -1,0 +1,171 @@
+# /proc/ish: asking the app about itself
+
+`/proc/ish` is where the guest can see the app it is running inside — the build,
+the host device, your settings, the JIT's state. It is AOK's own addition to
+procfs; nothing on real Linux has it.
+
+```sh
+cat /proc/ish/version        # iSH-AOK 1.3 (553)
+cat /proc/ish/host_info      # the Mac or iPad underneath: OS, release, hardware
+cat /proc/ish/ips            # this device's network interfaces
+cat /proc/ish/colors         # the 16 ANSI colours, drawn -- a quick theme check
+cat /proc/ish/BAT0_capacity  # battery charge, 0-100
+cat /proc/ish/BAT0_status    # Charging / Discharging / Full
+cat /proc/ish/BAT0           # both of those plus low-power mode, one per line
+cat /proc/ish/UIDevice       # the UIDevice the app sees: model, OS, orientation
+```
+
+## Your settings, from the guest
+
+`/proc/ish/defaults/` is a directory, one entry per app preference:
+
+```sh
+cat /proc/ish/defaults/theme         # "Nord"
+cat /proc/ish/defaults/font_size     # 15
+cat /proc/ish/defaults/line_height   # 1
+ls  /proc/ish/defaults               # everything available
+```
+
+Values come out as JSON: strings quoted, numbers bare, booleans as `true` or
+`false`.
+
+The entries are `0444 root:root`, so an ordinary user can read them and gets
+`EACCES` on write. **Root can write them**, and the change takes effect live and
+persists, exactly as though you had used Settings:
+
+```sh
+echo '"Nord"' > /proc/ish/defaults/theme    # a string value, so JSON-quoted
+echo 16 > /proc/ish/defaults/font_size
+```
+
+The value goes through the same validation the Settings screen uses, so a
+rejected value fails the write rather than wedging the app. Removing an entry
+resets that preference to its default:
+
+```sh
+rm /proc/ish/defaults/font_size
+```
+
+If **Open Everything as Default User** is on you are not root, and these
+become read-only unless you `sudo`. Reading is the common case anyway: a script
+that needs to know how the app is configured — which theme is active, whether an
+accelerator is on, what the font size is.
+
+The names are lower-cased and underscored versions of the Settings labels, so
+`hide_extra_keys_with_external_keyboard` is the switch of that name. **One
+exception**: the switch above is still `login_as_default_user` here, because the
+Settings label was renamed once its reach grew beyond the login shell and the
+stored name stayed put. A few notable ones:
+
+| entry | what it reflects |
+|---|---|
+| `theme`, `font_family`, `font_size`, `line_height` | [Appearance](Themes) |
+| `enable_hle`, `enable_crypto_accel`, `enable_pix_accel` | the optional accelerators |
+| `enable_multicore`, `enable_extralocking` | emulator behaviour |
+| `launch_command`, `boot_command` | what a session starts |
+| `llm_*` | the [LLM client](LLM-Chat) |
+
+### Line Height
+
+`line_height` is worth a note because it is the one appearance setting whose
+purpose is not obvious. It is a multiplier from **0.70 to 1.30**, in steps of
+0.05, default 1. It exists to close the one- or two-pixel band that can appear
+above block glyphs — the characters box-drawing and TUI programs use — where a
+row of blocks shows hairline gaps instead of a solid field. Nudging it just
+below 1 usually removes them. Settings → Appearance → Line Height.
+
+That 0.70-1.30 is what the stepper offers. Writing `line_height` directly
+accepts anything above 0.5 and up to 2 -- the floor exists because below about
+half the measured height even capitals are cut. The stepper is the range worth
+using; the validator is only a guard against nonsense.
+
+## Writable entries
+
+Most of `/proc/ish` is read-only. The exceptions:
+
+| entry | mode | what it does |
+|---|---|---|
+| `workspace` | `0666` | ask the app to open a [Workspace](Workspace) tool; writable by an ordinary user, because opening a window is not an administrative act |
+| `roots` | `0644` | the installed [root filesystems](Roots); root-only, because switching them is |
+| `amd_jit`, `amd64_jit`, `<arch>_jit_fuse` | `0644` | JIT engine and instruction-fusion switches, per guest architecture |
+| `i386_no_cache_comm`, `i386_single_step_comm` | `0644` | i386 debugging aids, named for the process they apply to |
+
+The `*_jit_fuse` entries report which fusions are on and let you turn one off
+while you are bisecting a suspected JIT bug:
+
+```sh
+cat /proc/ish/arm64_jit_fuse
+# bcond on
+# ldst on
+# ldcmp on
+# retcache on
+```
+
+## Memory and swap
+
+Four files describe what the emulator is doing about memory. They are read-only
+diagnostics — nothing here changes behaviour except `swap`, and then only on a
+build that offered guest control.
+
+```sh
+cat /proc/ish/swap        # the swap area: capacity, use, and why it refuses work
+cat /proc/ish/mem_guard   # the jetsam guard: what it sees and whether it is refusing
+```
+
+`swap` is the pager's whole state in one screen. The lines worth knowing:
+
+| line | what it tells you |
+|---|---|
+| `enabled` / `state` | whether there is an area at all, and why not if there isn't |
+| `slots_total` / `slots_free` | capacity in 16 KiB slots, and how much is still free |
+| `bytes_written` / `write_window` | what paging has cost so far, against the 24-hour budget |
+| `budget_refusals` | evictions declined because that budget is spent |
+| `kswapd` | the background sweeper: passes made, bytes reclaimed |
+| `thrashing` | pages coming straight back, so reclaim has paused itself |
+| `release_works` | whether releasing a page actually moves the memory the OS charges us for |
+| `direct_reclaim` | bytes freed for an allocation that would otherwise have failed |
+| `alloc_failures` / `no_area` | evictions refused because the area is full, or absent |
+| `io_errors` | failed reads or writes against the area |
+
+`mem_guard` answers the question "why did that allocation fail?". It prints the
+machine's memory, this process's own ceiling and headroom, the system pressure
+level, and then two verdicts: whether a large growth is being refused right now,
+and whether the throttle is engaged. A small growth is always allowed — see
+[swap.md](Swap) and the note in `mem_growth_refused`.
+
+Two more exist for development and are of no use in normal running:
+`swap_evict`, which forces eviction of a named pid's address space, and
+`mem_release_probe`, which measures whether releasing pages moves the host's
+ledger at all. Both are writable only on a build that offered guest control.
+
+## When something is not waking up
+
+```sh
+cat /proc/ish/wake_signals
+```
+
+A task parked in a blocking call is woken by a signal from the thread that wants
+its attention. On Darwin that poke is occasionally swallowed in a way that
+leaves the target permanently deaf, and this file counts how often that has been
+detected and repaired — separately for a sleeping task and for one in
+`poll`/`select`/`epoll`. It also reports the cap that bounds any wait, so a lost
+wake costs at most that much latency rather than the rest of the process's life.
+
+**Zero is the expected state, and a non-zero count is not by itself a fault** — a
+repair means the mechanism worked. A number that *climbs* while guest processes
+hang is the signal worth chasing.
+
+## Things worth knowing
+
+- **`/proc/ish` is the same in every root and every chroot.** AOK has no mount
+  or PID namespaces, so there is one true kernel underneath everything — see
+  [00-overview.md](Overview).
+- **`documents` gives the app's Documents directory** as a host path, which is
+  what the Files app and iTunes file sharing see.
+- **`colors` is a rendering test, not a list.** Reading it prints the sixteen
+  ANSI colours as coloured text, so you can see at a glance what the current
+  [theme](Themes) does to them.
+
+---
+
+*This page is generated from `opt/AOK/docs/proc-ish.md` in the [iSH-AOK repository](https://github.com/emkey1/ish-AOK/blob/working/opt/AOK/docs/proc-ish.md), which is what the app compiles in and serves at `/AOK/docs`. Edits made here are noticed rather than overwritten, but they have to be carried back into the repository to reach the app.*

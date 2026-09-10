@@ -1,0 +1,176 @@
+# /AOK: what it is and how it's built
+
+`/AOK` is not a copy of files sitting on disk inside your Linux root. It's a
+small, synthetic, read-only filesystem (`aokfs`, see `fs/aok.c`) that
+iSH-AOK mounts at `/AOK` on every boot, regardless of which root filesystem
+(Alpine, Devuan, i386/amd64/arm64/riscv64) you're currently running. Because
+it isn't part of any root, it shows up the same way no matter which
+filesystem you booted or chrooted into, and it can't be deleted or corrupted
+by anything that happens inside a guest root.
+
+Three entries under `/AOK` break the "read-only" rule and are real, writable
+mounts instead of synthetic ones:
+
+- `/AOK/persist` — a single writable location, backed by a real host
+  directory, that survives root switches, app updates, and reinstalls. Being
+  host-backed, it flattens Linux ownership and cannot hold device nodes. See
+  [persist.md](Persist).
+- `/AOK/fakefs` — a second writable location surviving the same things, but
+  backed by a filesystem of the kind an installed root uses, so it keeps full
+  Linux metadata: uid/gid, modes, device nodes and hardlinks. Use it for a
+  cross-root tree that needs real filesystem semantics — a debootstrap'd
+  rootfs, say — which `/AOK/persist` cannot hold.
+- `/AOK/roots` — read-write views of your *other* installed root
+  filesystems, used for chrooting between them. See [roots.md](Roots).
+
+Everything else under `/AOK` is baked into the app at build time:
+
+```
+/AOK/README.txt           what this filesystem is, in a dozen lines
+/AOK/VERSION              build identifier
+/AOK/docs/                this documentation set, and book/ -- the whole book
+/AOK/tools/               scripts and utilities (native-links.sh, persist-links.sh,
+                          manage-roots.sh, mount-root.sh, ktop, benchmarks,
+                          provisioning, Wayland)
+/AOK/tests/               the guest-side regression suite
+/AOK/fixes/               canned fixes for known upstream-distro bugs
+/AOK/native/              programs compiled into the app -- exec'ing one runs host
+                          code instead of translated guest code (native-programs.md)
+/AOK/persist/             writable, host-backed, survives everything (see persist.md)
+/AOK/fakefs/              writable, survives everything, keeps full Linux metadata
+/AOK/roots/               other installed roots, exposed read-write (see roots.md)
+```
+
+## Where the content actually comes from
+
+`/AOK/docs`, `/AOK/tools`, `/AOK/tests` and `/AOK/native/libs` are generated
+from plain files in the iSH-AOK git repository, not copied onto your device
+at runtime:
+
+- Doc sources live under `opt/AOK/docs/` in the repo (this file included).
+- Tool sources live under `opt/AOK/tools/`.
+- Test sources live under `tests/manual/`.
+- Native-program support files live under `deps/helix/runtime/`, and are
+  served at `/AOK/native/libs`.
+
+Four manifest files (`fs/aok-docs.manifest`, `fs/aok-tools.manifest`,
+`fs/aok-tests.manifest`, and `fs/aok-libs.manifest` for `/AOK/native/libs`)
+list exactly which files get shipped. At build time, `tools/gen-aokfs.py`
+reads each manifest and embeds the listed files' contents directly into the
+compiled emulator as C string tables, which `fs/aok.c` then serves at
+`/AOK/docs`, `/AOK/tools`, `/AOK/tests` and `/AOK/native/libs`. There is no
+on-device copy step — the bytes you're reading right now were compiled into
+the app binary.
+
+A couple of things fall out of that:
+
+- `/AOK` is genuinely tiny and always available, even before any root is
+  imported.
+- If you're building iSH-AOK from source and want to see a new doc or tool
+  show up under `/AOK`, it has to be listed in the matching manifest file,
+  or it won't be embedded.
+
+`/AOK/native` is different again: its program entries have no manifest. Each is
+one program compiled into the app and registered in `kernel/native.c`, and
+`execve` of the path runs that host code instead of loading a guest image. A
+program this build does not carry has no entry at all, rather than an entry that
+fails. See [native-programs.md](Native-Programs) and
+[native-setup.md](Native-Setup).
+
+The one exception is `/AOK/native/libs` — support files a native program reads
+at runtime, such as helix's tree-sitter queries and themes. Those *are*
+manifest-driven, from `fs/aok-libs.manifest`, and unlike the other manifests its
+paths may nest arbitrarily deep: the directories under `/AOK/native/libs` are
+derived from the listed paths rather than declared in `fs/aok.c`.
+
+## A note on `/proc`, `/sys`, and `/dev`
+
+iSH-AOK has no mount or PID namespaces — there's exactly one Linux kernel
+underneath everything, so `/proc`, `/sys`, and `/dev` always reflect the
+single true system state no matter which root or chroot you're looking at
+them from. That's what makes tools like [ktop](ktop) useful from outside
+a chroot: they see every process across every currently-mounted root,
+labeled by guest architecture.
+
+## What the app opens with
+
+**Settings → Startup Mode** decides what a fresh launch shows you. Five choices:
+
+| mode | what you get |
+| --- | --- |
+| Session Shell (pts/1) | a login shell on a pty, the usual terminal — the default |
+| Plain Terminal | a terminal with no login session behind it |
+| Workspace | the in-app windowed desktop ([workspace.md](Workspace)) |
+| Wayland Display | the Wayland output, for guests running a graphical session |
+| Choose Filesystem | the root-filesystem picker ([roots.md](Roots)) |
+
+The distinction that matters most is the first two. **Session Shell** boots the
+guest through `init`, so the services in `/etc/service` start, `sshd` comes up if
+you have it, and you land in a login shell on `pts/1` — a machine that has
+booted. **Plain Terminal** gives you a shell and nothing else, which starts
+faster and is what you want when the guest's own init is the thing you are
+debugging.
+
+Whichever you choose, the other windows are still reachable once you are in;
+Startup Mode only picks the first one.
+
+## The rest of this documentation set
+
+Everything under `/AOK/docs`, in the order most people want it. Two thirds of
+these files were reachable only by `ls /AOK/docs` before this index existed —
+six of them were not linked from anywhere at all.
+
+**Getting things done**
+
+| file | what it covers |
+| --- | --- |
+| [roots.md](Roots) | installing, switching between and chrooting into several Linux root filesystems |
+| [persist.md](Persist) | `/AOK/persist` and `/AOK/fakefs` — the two places that survive root switches, app updates and reinstalls |
+| [networking.md](Networking) | reaching the device from another machine, and what the guest can and cannot listen on |
+| [files-app-integration.md](Files-App-Integration) | the File Provider extension, and how iSH-AOK appears in the iOS Files app |
+| [shortcuts.md](Shortcuts) | driving iSH-AOK from Apple's Shortcuts app |
+| [swap.md](Swap) | the simulated swap area — turning it on, what it costs, and what it will not do |
+
+**The app around the emulator**
+
+| file | what it covers |
+| --- | --- |
+| [workspace.md](Workspace) | the in-app multi-window desktop, its applets and saved layouts |
+| [file-browser.md](File-Browser) | the quick file picker on the keyboard bar (Cmd-B) |
+| [motepad.md](motepad) | the built-in text editor |
+| [md.md](md) | the Markdown viewer |
+| [themes.md](Themes) | the fourteen bundled themes and writing your own |
+| [llm-chat.md](LLM-Chat) | the in-app LLM chat client |
+| [ktop.md](ktop) | the bundled process viewer, and building it from the source shipped here |
+
+**Going faster, and going native**
+
+| file | what it covers |
+| --- | --- |
+| [native-programs.md](Native-Programs) | what a native program is and why one is not emulated |
+| [native-setup.md](Native-Setup) | putting the native programs on your `PATH` |
+| [binfmt-misc.md](binfmt_misc) | teaching the kernel to run other formats through an interpreter |
+| [crypto-accel.md](Crypto-Acceleration) | routing OpenSSL through the host's crypto instructions |
+| [benchmarks.md](Benchmarks) | the bundled microbenchmarks, and how to run them |
+| [tuning-knobs.md](Tuning-Knobs) | `ISH_GUEST_CPU_COUNT` and friends, for the CLI build and Xcode schemes |
+
+**The book**
+
+`/AOK/docs/book` is the full iSH-AOK book -- 43 chapters and 8 appendices on
+how the whole thing works, from the emulator and its four guests through the
+VFS, native programs, the iOS app, testing and releasing, to an honest account
+of what is still wrong. It ships here because a reader with a terminal and no
+browser is exactly who it was written for. Start at
+[book/README.md](https://github.com/emkey1/ish-AOK/blob/working/docs/book/README.md), or [book/ch00-foreword.md](https://github.com/emkey1/ish-AOK/blob/working/docs/book/ch00-foreword.md).
+
+**Looking inside**
+
+| file | what it covers |
+| --- | --- |
+| [proc-ish.md](proc-ish) | `/proc/ish` — the build, the settings, and the guest-side preference surface |
+| [fuse.md](FUSE) | the FUSE implementation, `/dev/fuse`, and what it supports |
+| [riscv64-vendor-extensions.md](RISC-V-Vendor-Extensions) | how non-standard riscv64 vendor extensions are handled |
+
+---
+
+*This page is generated from `opt/AOK/docs/00-overview.md` in the [iSH-AOK repository](https://github.com/emkey1/ish-AOK/blob/working/opt/AOK/docs/00-overview.md), which is what the app compiles in and serves at `/AOK/docs`. Edits made here are noticed rather than overwritten, but they have to be carried back into the repository to reach the app.*

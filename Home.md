@@ -2,7 +2,31 @@ Welcome to the ish-AOK wiki!
 
 ## Pages
 
-- [Crypto Acceleration](Crypto-Acceleration) - enabling the host-native cipher fast path for ssh/scp, and what it is actually worth
+<!-- AOK-DOCS-INDEX:BEGIN -->
+- [Overview](Overview) - what it is and how it's built
+- [Benchmarks](Benchmarks) - bmm, bmt, and the amd64 JIT bench harness
+- [binfmt_misc](binfmt_misc)
+- [Crypto acceleration](Crypto-Acceleration)
+- [File browser](File-Browser) - looking around without leaving the terminal
+- [Files app integration](Files-App-Integration)
+- [FUSE](FUSE) - filesystems written as ordinary guest programs
+- [ktop](ktop) - an htop-style process viewer that understands multiple guest architectures
+- [LLM Chat](LLM-Chat) - a built-in AI assistant with guest shell access
+- [md](md) - reading Markdown without leaving the terminal
+- [motepad](motepad) - a text editor that does not ask you to learn it first
+- [Native programs](Native-Programs) - code that is part of the app
+- [Setting up native programs](Native-Setup)
+- [Networking](Networking) - why your server needs a port ≥ 1024
+- [/AOK/persist](Persist) - a host directory that survives everything
+- [/proc/ish](proc-ish) - asking the app about itself
+- [RISC-V vendor extensions](RISC-V-Vendor-Extensions)
+- [Filesystems, roots and chrooting](Roots)
+- [Shortcuts](Shortcuts) - drive iSH-AOK from Apple's Shortcuts app
+- [Swap](Swap)
+- [Themes](Themes) - the terminal's colours, and how to make your own
+- [Runtime tuning](Tuning-Knobs) - CPU count and memory headroom
+- [Workspace](Workspace) - a native multi-window desktop for iSH-AOK
+<!-- AOK-DOCS-INDEX:END -->
 
 # Introduction
 This document is intended to detail what I've learned in the process of contributing code to iSH and may own iSH-AOK fork.  It is not meant to be a guide to coding style.  The only goal is to detail the process of creating a clean Pull Request (PR) that can be submitted for consideration by the lead developers.
