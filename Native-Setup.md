@@ -14,7 +14,7 @@ Nothing here is required. `/AOK/native` is always present, and you can always
 run a native program by its full path without setting anything up at all:
 
 ```sh
-/AOK/native/bash --version
+/AOK/native/zsh --version
 /AOK/native/smallclue wc -l /etc/passwd
 ```
 
@@ -30,14 +30,41 @@ No `sudo` — a stock Alpine or Devuan root does not have it installed, and the
 app logs you in as root anyway. If you have added `sudo` and are running as
 someone else, prefix it.
 
-That creates a symlink per applet in `/usr/local/native-bin`, puts that
-directory first on your `PATH`, and switches the UID 1000 user's login shell to
-a native one. On a current build it links about 110 applets and skips a couple
+That creates a symlink per applet in `/usr/local/native-bin` **and in
+`/usr/local/bin`**, puts `/usr/local/native-bin` first on your `PATH`, and
+switches the UID 1000 user's login shell to a native one. On a current build it links about 110 applets and skips a couple
 of dozen it knows do not work.
 
 It links the **standalone** native programs too, not only SmallCLUE's applets —
-`bash`, `zsh`, [`motepad`](motepad), `hx` and the `bmm`/`bmt` benchmarks each
-get a link pointing at their own file. It enumerates `/AOK/native` rather than
+`zsh`, `dash`, `sh`, [`motepad`](motepad), `su`, `sudo`, `passwd` and the
+`bmm`/`bmt` benchmarks each get a link pointing at their own file. `hx` joins
+them in the shipped app build, which enables it by default, but not in a plain
+CLI/meson build unless you pass `-Dnative_helix=enabled`. `bash` is **not** in
+the default build either way, as of 556 (`-Dnative_bash=enabled` builds it in),
+so a stock install has neither `/AOK/native/bash` nor a `bash` link. `su`,
+`sudo` and `passwd` are the **setuid-root** ones — see
+[native-programs.md](Native-Programs#su-sudo-and-passwd-the-only-setuid-root-native-programs)
+— and linking them means a bare `sudo` reaches AOK's rather than your distro's.
+
+**`sh` is worth singling out.** Because this directory goes first on your
+`PATH`, that link is what makes a bare `sh`, and any script you run as
+`sh script`, mean native dash rather than your distro's shell. Scripts with
+`#!/bin/sh` in them are unaffected — a shebang names an absolute path, and
+`/bin/sh` is left alone. If you would rather keep `sh` as it was, pass
+`--no-sh`, which also takes back an `sh` link an earlier run made; the rest keep
+working.
+
+**Why `/usr/local/bin` as well.** `/etc/profile.d` only reaches login shells.
+`ssh host cmd`, cron and init scripts take the distro's compiled-in `PATH`,
+which has `/usr/local/bin` ahead of `/bin`, so the second set of links is what
+makes `sh` and every other native command the default there too. It reaches
+further than the first set for the same reason: a package's install scripts
+then run SmallCLUE's `sed`, `grep` and `awk` rather than the distro's. If one of
+them trips over a flag SmallCLUE lacks, `--target-only` keeps everything in
+`/usr/local/native-bin`. Nothing already in `/usr/local/bin` that is not a link
+of ours is replaced without `--force`.
+
+It enumerates `/AOK/native` rather than
 naming them, so a program this build does not have is simply absent. Three names
 are deliberately left out: `smallclue` itself (its applets are linked by name,
 so a bare `smallclue` link would only print the banner), `zsh-multio` (an
@@ -60,6 +87,9 @@ would link 110 applet(s) and 6 program(s), leave 0 in place, skip 20 excluded, 0
   nu already uses /AOK/native/bash
 ```
 
+(captured on a build with `-Dnative_bash=enabled`; the default 556 build has no
+`/AOK/native/bash`, so that last line and the "program(s)" count will differ.)
+
 **Do this once per root.** The links live in the root's own `/usr/local`, and
 the PATH snippet in its `/etc/profile.d`, so a second root — or one you install
 later — starts out without them. `/AOK/native` itself is the same everywhere,
@@ -73,15 +103,21 @@ default, so on a stock setup this step changes a user you may never log in as,
 and you will not notice it. On the bundled roots that user is `nu`; check with
 `getent passwd 1000`.
 
-By default it picks `/AOK/native/bash` when that exists and `/AOK/native/zsh`
-otherwise. Say so explicitly with `--shell`:
+By default it picks `/AOK/native/zsh` when that exists and `/AOK/native/bash`
+otherwise. It used to prefer bash, and it was changed deliberately: bash is
+**removed in build 556**, so preferring it would keep handing new installs the
+shell that is going away. Say so explicitly with `--shell`:
 
 ```sh
-sh /AOK/tools/native-links.sh --shell zsh        # native zsh
-sh /AOK/tools/native-links.sh --shell bash       # native bash
+sh /AOK/tools/native-links.sh --shell zsh        # native zsh (the default)
+sh /AOK/tools/native-links.sh --shell bash       # native bash, while it lasts
 sh /AOK/tools/native-links.sh --shell /bin/ash   # an absolute path is taken as given
 sh /AOK/tools/native-links.sh --no-shell         # link the applets, leave the shell alone
 ```
+
+`--shell` takes `bash`, `zsh` or a path — there is no `--shell dash`, so ask for
+native dash by its path: `--shell /AOK/native/dash`. It is a scripting shell
+with no line editing or history, which is why it is not one of the shorthands.
 
 The previous shell is recorded in `/etc/aok-native-shell.prev`, so `--remove`
 can put it back.
@@ -107,6 +143,8 @@ of its own, so that link still points at the last guest binary the task loaded.
 | `--remove` | remove the links, restore the login shell, delete the PATH file |
 | `--no-path` | create the links but leave `PATH` alone |
 | `--no-shell` | leave the login shell alone |
+| `--no-sh` | link `dash`, but do not make `sh` mean it |
+| `--target-only` | link into the target directory only, not `/usr/local/bin` too |
 | `--shell S` | `bash`, `zsh`, or an absolute path |
 | `--all` | include applets that are known not to work in this build |
 | `--force` | replace files that are not our own symlinks |
@@ -161,7 +199,8 @@ sh /AOK/tools/native-links.sh --remove
 ```
 
 That removes every link it owns, restores the login shell it saved, and deletes
-`/etc/profile.d/05-aok-native-bin.sh`. It removes any symlink in that directory
+`/etc/profile.d/05-aok-native-bin.sh`. It removes any symlink in that directory,
+and in `/usr/local/bin`,
 pointing **anywhere into `/AOK/native`** — not just SmallCLUE's applets, but the
 standalone programs too, and that includes a link you made to `/AOK/native/bash`
 or `/AOK/native/hx` by hand: the script now creates those itself, so it treats

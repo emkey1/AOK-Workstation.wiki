@@ -130,6 +130,7 @@ six of them were not linked from anywhere at all.
 | [files-app-integration.md](Files-App-Integration) | the File Provider extension, and how iSH-AOK appears in the iOS Files app |
 | [shortcuts.md](Shortcuts) | driving iSH-AOK from Apple's Shortcuts app |
 | [swap.md](Swap) | the simulated swap area — turning it on, what it costs, and what it will not do |
+| [suspend.md](Suspend-to-Disk) | suspend to disk — keeping the session across the app being killed |
 
 **The app around the emulator**
 
@@ -137,6 +138,8 @@ six of them were not linked from anywhere at all.
 | --- | --- |
 | [workspace.md](Workspace) | the in-app multi-window desktop, its applets and saved layouts |
 | [file-browser.md](File-Browser) | the quick file picker on the keyboard bar (Cmd-B) |
+| [keyboard-shortcuts.md](Keyboard-Shortcuts) | every hardware-keyboard shortcut: desktops, windows, the terminal, MotePad, the Wayland desktop |
+| [keyboard-toolbar.md](Keyboard-Toolbar) | arranging the keys above the keyboard, and adding your own |
 | [motepad.md](motepad) | the built-in text editor |
 | [md.md](md) | the Markdown viewer |
 | [themes.md](Themes) | the fourteen bundled themes and writing your own |
@@ -152,7 +155,7 @@ six of them were not linked from anywhere at all.
 | [binfmt-misc.md](binfmt_misc) | teaching the kernel to run other formats through an interpreter |
 | [crypto-accel.md](Crypto-Acceleration) | routing OpenSSL through the host's crypto instructions |
 | [benchmarks.md](Benchmarks) | the bundled microbenchmarks, and how to run them |
-| [tuning-knobs.md](Tuning-Knobs) | `ISH_GUEST_CPU_COUNT` and friends, for the CLI build and Xcode schemes |
+| [tuning-knobs.md](Tuning-Knobs) | `ISH_GUEST_CPU_COUNT` and friends, for the CLI build and Xcode schemes — plus the resource limits and hardening enforced unconditionally |
 
 **The book**
 

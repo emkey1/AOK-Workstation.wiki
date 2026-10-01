@@ -20,7 +20,7 @@ sudo sh /AOK/tools/manage-roots.sh list        # installed, and which boots next
 sudo sh /AOK/tools/manage-roots.sh available   # what you can install
 
 # From the catalog, then make it the root that boots and quit the app
-sudo sh /AOK/tools/manage-roots.sh install alpine3233arm64 --default --exit-app
+sudo sh /AOK/tools/manage-roots.sh install alpine3242aarch64 --default --exit-app
 
 # From an archive already on the device, or from a URL
 sudo sh /AOK/tools/manage-roots.sh install /AOK/persist/roots/mine.tar.gz Mine
@@ -75,19 +75,22 @@ Images** applet in Workspace — lists four groups:
   running as `/` is tinted and bold, and reads "● IN USE — mounted at / ·
   can't be deleted"; the others read "Mounted at `/AOK/roots/<name>`", or
   carry no subtitle at all if their mount failed. The root set to boot next
-  is usually that same row but need not be — choosing a different default
-  takes effect immediately while `/` stays where it is until the next launch
-  — and neither of those two can be deleted or renamed while it is in use. To
-  delete or rename one, tap it and use the detail screen — swipe-to-delete
-  applies to the cached archives below, not to installed roots.
+  is usually that same row but need not be; when it is another one, that row
+  begins "Boots next". Neither of those two can be deleted or renamed. Delete
+  any other root by swiping its row, or from its detail screen; rename it
+  there. **Boot From This Filesystem** on the detail screen asks when:
+  **Next Launch** keeps everything running and switches the next time
+  iSH-AOK opens, and **Quit Now** closes iSH-AOK, ending every running
+  program, so that the root boots when you open it again. iOS does not let an
+  app restart itself.
 - **Root Cached Filesystems (`/AOK/persist/roots`)** — any root archives
   sitting in that shared, persistent folder, whether they got there via
   automatic download or because you (or the Files app) dropped a
   `.tar.xz`/`.tar.zst`/`.tar.gz`/etc. archive in yourself. Tap one to
   install it as a new named root.
-- **Official Distributions** — Alpine 3.23.3 and Devuan 6 (excalibur), one row
-  per distro with the architecture as a sub-choice. The `aarch64` images are
-  bundled in the app; `i386`, `x86_64` and `riscv64` download on demand into
+- **Official Distributions** — Alpine 3.24.2, Alpine 3.23.3 and Devuan 6
+  (excalibur), one row per distro with the architecture as a sub-choice. The
+  Alpine 3.24.2 and Devuan `aarch64` images are bundled in the app; `i386`, `x86_64` and `riscv64` download on demand into
   `/AOK/persist/roots` and import from there.
 - **Community Distributions** — PSCAL + SmallCLUE (arm64) and Arch Linux
   (`x86_64` and ARM `aarch64`). Contributed or experimental, without the same
@@ -142,12 +145,15 @@ sh /AOK/tools/mount-root.sh --unmount Devuan6-x86_64
 sh /AOK/tools/mount-root.sh --unmount all
 ```
 
-The script also bind-mounts `/AOK/tools` and `/AOK/tests` into the chroot, so
-`mount-root.sh`, `ktop` and the guest regression suite stay reachable from
-inside it — `/AOK` is the booted root's aokfs mount and does not otherwise
-exist in another root, which is what makes
+The script also bind-mounts `/AOK/tools`, `/AOK/tests` and `/AOK/fakefs` into
+the chroot, so `mount-root.sh`, `ktop` and the guest regression suite stay
+reachable from inside it — `/AOK` is the booted root's aokfs mount and does not
+otherwise exist in another root, which is what makes
 `mount-root.sh <root> -- sh /AOK/tests/setup-regressions.sh --run`
-possible at all. Root names are sanity-checked to reject `/`, `.`, and `..`.
+possible at all. `/AOK/fakefs` is there for the suite's compiled-test cache:
+without it a per-architecture run falls back to that root's own `/tmp`, which
+init clears on restart, so every run recompiles every test. Root names are
+sanity-checked to reject `/`, `.`, and `..`.
 
 Because there's only one real kernel underneath, a process started inside
 a `mount-root.sh` chroot is a completely ordinary process from the outer
@@ -194,23 +200,84 @@ mount table underneath all of them (see [00-overview.md](Overview)). A
 bind is a system-wide change, not a private one, so unmount what you no longer
 need.
 
+## The time zone: following the device
+
+A root arrives with a time zone of its own. Devuan's `/etc/localtime` names
+`Etc/UTC`, and Alpine and Arch have no `/etc/localtime` at all, which also
+means UTC. So out of the box a guest's clock ran on UTC rather than on the time
+the device shows.
+
+Each time it boots a root, iSH-AOK points `/etc/localtime` at **the device's
+zone**, but only while the choice is still its to make:
+
+- there is no `/etc/localtime`;
+- it is the distribution's UTC, and iSH-AOK has never set a zone in this root;
+- it still names the zone iSH-AOK set last time, so a root follows the device
+  when you travel.
+
+**Any other zone is yours, and stays.** Set one with `dpkg-reconfigure tzdata`,
+`setup-timezone` or `ln -sf /usr/share/zoneinfo/Asia/Tokyo /etc/localtime` and
+nothing moves it again, whatever the device does — and that includes choosing
+UTC on purpose. When the device itself changes zone, the guest catches up at
+its next boot.
+
+A root without zone data is left alone: a fresh Alpine root has no tzdata, so
+run `apk add tzdata` (the provisioning scripts below install it) and the zone
+arrives at the following boot.
+
+The zone iSH-AOK set is recorded in `/etc/aok-localtime`. Keep that file — it is
+what tells a UTC you chose from the one the distribution shipped. Where a root
+has an `/etc/timezone`, it is kept matching; it is never created, since current
+Debian no longer uses it. `cat /proc/ish/timezone` shows the device's zone.
+
 ## Provisioning scripts: turning a bare rootfs into a full terminal environment
 
-A freshly-imported root is intentionally minimal. Three scripts under
-`/AOK/tools` turn one into a comfortable, "full Linux feel" terminal
-environment in one pass — matched packages, sudo, a themed shell, tmux, and
-services that behave correctly under iSH-AOK's clock model:
+A freshly-imported root is intentionally minimal. Scripts under `/AOK/tools`
+turn one into a comfortable, "full Linux feel" terminal environment in one
+pass — matched packages, sudo, a themed shell, tmux, and services that behave
+correctly under iSH-AOK's clock model:
 
 ```sh
 sudo sh /AOK/tools/provision-ultimate-alpine.sh
 sudo sh /AOK/tools/provision-ultimate-devuan.sh
 sudo sh /AOK/tools/provision-ultimate-archlinux.sh   # experimental, like the root itself
+sh /AOK/tools/provision-ultimate-pscal.sh            # PSCAL + SmallCLUE
 ```
 
-All three are idempotent (safe to re-run) and interactively prompt for a
-timezone and a target username unless you set `TZ_NAME` / `TARGET_USER`
-(and optionally `NEW_HOSTNAME`, `SUDO_NOPASSWD`) in the environment first.
-Each one:
+All of them are idempotent (safe to re-run) and interactively prompt for
+their settings unless you pre-set them in the environment.
+
+Each one ends by linking iSH-AOK's native programs in, with
+[`native-links.sh`](Native-Setup) — into `/usr/local/native-bin` and
+`/usr/local/bin`, so `sh` is native dash — and your own `/AOK/persist/bin` with
+[`persist-links.sh`](Persist). The Alpine, Devuan and Arch scripts leave the
+login shell they chose alone (`--no-shell`); `NATIVE_LINKS=0` skips the step.
+
+The PSCAL one is the odd one out, because a PSCAL root has no package manager
+and nothing to install. It configures instead: it gives root and your login
+passwords (the image ships every account locked), puts your login in `wheel`
+so the shipped `/etc/sudoers` authorises it, and keeps the SSH host keys and
+your `authorized_keys` in `/AOK/persist` so the next image update does not
+make you set it all up again.
+
+SmallCLUE's `sudo` asks for **your own** password and then consults
+`/etc/sudoers` (and `/etc/sudoers.d`), like real sudo — user and `%group`
+entries, `(runas)` specs, `NOPASSWD`, explicit command lists, `#includedir` or
+`@includedir`, and last-match-wins. Aliases, negation and globs are not
+implemented, and a line using them is skipped rather than guessed at. With no
+sudoers file at all, nobody is authorised. It also ships inside the PSCAL image
+itself, as `provision-ultimate-pscal.sh` on `PATH`, so it is there even on an
+iSH-AOK build older than the script. Its tunables are `TARGET_USER`,
+`NEW_HOSTNAME`, `PERSIST_SSH`, `PASSWORD_AUTH`, `NATIVE_LINKS` and
+`AUTHORIZED_KEY`; note that `/AOK/persist` is host-backed, so the stash puts
+private host keys somewhere outside the guest — `PERSIST_SSH=0` opts out.
+
+The other three are the package-installing kind, and prompt for a timezone
+and a target username unless you set `TZ_NAME` / `TARGET_USER` (and
+optionally `NEW_HOSTNAME`, `SUDO_NOPASSWD`) in the environment first.
+The timezone offered is the device's own; accept it and the root keeps
+[following the device](#the-time-zone-following-the-device), while a zone you
+type or put in `TZ_NAME` stays put. Each one:
 
 - Installs a curated set of packages for a comfortable terminal: bash,
   vim/neovim, tmux, htop/btop, fzf, ripgrep, fd, bat, eza, git, a build

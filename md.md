@@ -56,8 +56,7 @@ it reads standard input instead of listing.
   [native-setup.md](Native-Setup).
 - **It does its own paging**, so it needs no external pager. (SmallCLUE's
   `less` and `more` were held off PATH for a while over a bug that turned out
-  not to be theirs; they are linked again as of this release. See
-  [native-setup.md](Native-Setup).)
+  not to be theirs; they are linked again. See [native-setup.md](Native-Setup).)
 - **A URL is fetched through the app**, using the same networking as `curl` and
   `wget` here — see [networking.md](Networking).
 

@@ -10,6 +10,8 @@ Welcome to the ish-AOK wiki!
 - [File browser](File-Browser) - looking around without leaving the terminal
 - [Files app integration](Files-App-Integration)
 - [FUSE](FUSE) - filesystems written as ordinary guest programs
+- [Keyboard shortcuts](Keyboard-Shortcuts) - every key combination the app and its tools answer to
+- [Keyboard toolbar](Keyboard-Toolbar) - arranging its keys
 - [ktop](ktop) - an htop-style process viewer that understands multiple guest architectures
 - [LLM Chat](LLM-Chat) - a built-in AI assistant with guest shell access
 - [md](md) - reading Markdown without leaving the terminal
@@ -22,9 +24,11 @@ Welcome to the ish-AOK wiki!
 - [RISC-V vendor extensions](RISC-V-Vendor-Extensions)
 - [Filesystems, roots and chrooting](Roots)
 - [Shortcuts](Shortcuts) - drive iSH-AOK from Apple's Shortcuts app
+- [Snippets](Snippets) - the commands you keep
+- [Suspend to disk](Suspend-to-Disk)
 - [Swap](Swap)
 - [Themes](Themes) - the terminal's colours, and how to make your own
-- [Runtime tuning](Tuning-Knobs) - CPU count and memory headroom
+- [Runtime tuning](Tuning-Knobs)
 - [Workspace](Workspace) - a native multi-window desktop for iSH-AOK
 <!-- AOK-DOCS-INDEX:END -->
 

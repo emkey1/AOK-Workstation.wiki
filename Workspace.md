@@ -12,6 +12,10 @@ guest Linux processes; the window chrome, dock, and most applets are pure
 native code. That's also why Workspace works on iPhone, not just iPad: it
 doesn't depend on iOS Scenes or Stage Manager multi-window support.
 
+With a hardware keyboard, ⌘← and ⌘→ (or ⌃⌥← and ⌃⌥→) switch Desktops and
+⌃Tab switches windows; every shortcut is listed in
+[keyboard-shortcuts.md](Keyboard-Shortcuts).
+
 ## Reaching the applets
 
 Which controls you get depends on the **Workspace Style** preference. The
@@ -29,6 +33,23 @@ Terminal lists your sessions and Utils lists every applet, in five groups:
 - **Storage** — Storage, and Boot Images, which is the Filesystems screen
   described in [roots.md](Roots).
 - **Support** — Settings, Diagnostics.
+
+The menu **Utilities…** sits in — the ☰ button, the desktop long press, and
+each window's own ☰ all raise it — also has **Snippets…**, your library of
+saved command lines. In a plain terminal those hang off a long press on the
+Paste key, or Cmd-J, both of which want the keyboard up; here they are one tap
+from anywhere on the desktop. A snippet goes to the terminal window whose ☰ you
+used, or to the frontmost one when you opened the menu from the desktop or the
+corner button — and that window comes to the front before the list appears, so
+you can see where the text is about to land. With no terminal window open the
+list still opens, to read and edit; it says so at the top, and a tap opens the
+snippet rather than inserting it.
+
+A terminal window has its own way in as well: the **Switch Terminal** button,
+the one showing overlapping rectangles, lists **Snippets…** too. That is the
+route to use with a hardware keyboard, which hides the accessory bar the Paste
+key lives in — the same button then floats over the bottom-right of the
+terminal. Cmd-J opens the list from the keyboard.
 
 Window arrangements can be bookmarked and saved, so a favorite layout of
 terminals and applets can be recalled later.
@@ -61,6 +82,39 @@ An audio player applet with two kinds of sources:
 
 Playlists are saved as JSON under `/AOK/persist/playlists`.
 
+**Equalizer** (the Music menu's Equalizer…, the Workspace group in Utilities,
+the Launcher, or `ws-eq`) shapes what Music plays: ten bands from 31 Hz to
+16 kHz, ±12 dB each, an on/off switch and presets (Flat, Bass Boost, Treble
+Boost, Vocal, Loudness, Rock). Settings are kept and apply as the sliders move.
+Sound from guest programs does not pass through it.
+
+## Browser
+
+A web browser with tabs (as many as the device's memory allows). It also shows
+the guest's own files: tap an `.html`, `.svg` or `.pdf` file in the File Manager,
+or run `ws-browser page.html`, and it opens in a new tab of the Browser already
+open. A local page's stylesheets, images and links to other pages are read from
+the guest too. `ws-browser https://…` opens a web address the same way.
+
+## Video Player
+
+Plays a video opened from the File Manager (mp4, mov, m4v; mkv and webm open
+and say whether AVFoundation can play them), and streams from the web:
+
+- **Open URL**, above the picture, takes a video's address, an HLS stream
+  (`.m3u8`), or an `.m3u` playlist.
+- A **playlist** of several entries — the shape of an IPTV channel list, one
+  address per line with `#EXTINF` names — becomes a searchable list; the
+  **Channels** button brings it back. One with a single entry just plays. An
+  address counts as a playlist when it ends in `.m3u` or `.m3u8`, or its query
+  names the format (`get.php?…&type=m3u_plus`).
+- An `.m3u` or `.m3u8` file in the guest opens from the File Manager the same
+  way; entries that are relative paths are read from the playlist's directory.
+  An HLS stream saved as a file cannot play from there — its segments are
+  fetched relative to its web address — so open that address instead.
+- From a shell: `ws-videoplayer https://…/live.m3u8` or
+  `ws-videoplayer ~/channels.m3u`.
+
 ## The Wayland applet
 
 The **Wayland** applet is the one window here whose contents are drawn by guest
@@ -72,7 +126,7 @@ on, rather than the terminal.
 It needs those programs installed in the guest first, and two scripts do that:
 
 ```sh
-sudo sh /AOK/tools/setup-wayland.sh   # once: labwc, sway, wofi, foot, wayvnc
+sudo sh /AOK/tools/setup-wayland.sh   # once: labwc, sway, wofi, foot, wayvnc, waybar
 sh /AOK/tools/start-wayland.sh        # the applet runs this for you
 ```
 
@@ -80,13 +134,157 @@ sh /AOK/tools/start-wayland.sh        # the applet runs this for you
 as a `WAYLAND_COMPOSITOR_CMD=sway` alternative. `start-wayland.sh` also honours
 `WAYVNC_PORT` and `ISH_DISPLAY_READY_FILE`.
 
-Two caveats worth knowing before you start. Only **amd64/x86_64** guests have
-been bring-up-tested — the packages exist for the other architectures in Devuan
-and may well work, but nobody has run them. And Devuan (apt) and Arch (pacman)
-install the same stack under the same package names, while Alpine (apk) is a
-documented follow-up rather than a supported path.
+One Wayland desktop runs at a time. While one is open, `start-wayland.sh`
+refuses to start another and exits 1 with "a Wayland session is already
+running (pid N)", leaving the open desktop alone. The same goes for a Wayland
+applet opened in a second Workspace window: it shows that message instead of a
+desktop. The dock, the Launcher and `ws-wayland` bring the running desktop
+forward rather than starting one. A desktop that is closing is waited for, so
+closing the applet and opening it again straight away still works.
 
-You may also come across `wayland_workspace_plan.md` in the project's design
+The desktop gets its own session D-Bus when `dbus-daemon` is installed, which
+`setup-wayland.sh` also does. Everything started inside it finds that bus
+through `DBUS_SESSION_BUS_ADDRESS`, so programs that need one, such as waybar
+and Qt apps, work without you starting a bus or setting `DISPLAY`. On a root set
+up before this, install it once with `sudo apt install dbus-daemon` (Devuan) or
+`sudo apk add dbus` (Alpine), then reopen the applet.
+
+`waybar`, a panel along the top of the desktop, is installed too, with the Font
+Awesome font its icons use: a taskbar, the clock, CPU, memory, disk, network and
+battery. It starts with the desktop. To turn it off, right-click the desktop and
+pick **Applications › Hide Panel**; it stays off in later sessions until
+**Show Panel** turns it back on. If your own `~/.config/labwc/autostart` starts
+waybar, the desktop leaves that to it.
+
+The first session after it is installed writes a config that suits labwc to
+`~/.config/waybar/config.jsonc`. It is written only when you have no waybar config
+of your own, and it is yours to edit. Debian's default in `/etc/xdg/waybar` is
+written for sway, and several of its modules switch themselves off here. A
+`style.css` is written beside it the same way: waybar's own style, with the text
+font ahead of Font Awesome, since the Font Awesome 7 that Alpine and Arch ship
+would otherwise draw every letter as an icon. Two log lines are expected and
+harmless: `basic_string::_M_create`, a waybar 0.12 bug that native Linux prints
+too, and a warning that it cannot reach the system bus, which it only uses to
+notice suspend. On a root set up before this, install it with
+`sudo apt install waybar fonts-font-awesome` (Devuan) or
+`sudo apk add waybar font-awesome` (Alpine).
+
+Right-click the desktop for its menu. **New Terminal** opens foot, **Launcher**
+searches the installed programs, and **Applications** has a submenu for each
+category: Games, Graphics, Internet and so on. labwc menus do not scroll, so a
+category with more than 24 programs is split into parts named by their first
+letters, such as **Games (A–N)**. The same actions have keys: Alt+Return opens a
+terminal, Alt+Shift+D the launcher, Alt+Tab switches windows, Alt+Shift+Q closes
+one, Alt+Shift+R reloads labwc's settings and Alt+Shift+E ends the session.
+
+The desktop has four desktops of its own. Ctrl+Alt+Left and Ctrl+Alt+Right
+move between them, adding Shift takes the focused window along, and
+Ctrl+Alt+1 to 4 goes straight to one. (Cmd+Left and Cmd+Right switch
+Workspace's own Desktops, around the window; all the keys are in
+[keyboard-shortcuts.md](Keyboard-Shortcuts).)
+
+The menu and the keys live in `~/.config/labwc/menu.xml` and `rc.xml`, which are
+yours to edit: a file you have changed is never replaced. One still exactly as an
+earlier AOK wrote it is brought up to date, which is how an existing desktop gets
+the Launcher.
+
+More programs that run well on this desktop come in three optional sets:
+
+```sh
+sudo sh /AOK/tools/setup-wayland-extras.sh games   # puzzles, solitaire, Mines, Chess, terminal games
+sudo sh /AOK/tools/setup-wayland-extras.sh tools   # launcher, notifications, clipboard, screenshots, viewers, editor, files, browser
+sudo sh /AOK/tools/setup-wayland-extras.sh x11     # Xwayland, xterm and the X fonts, for X11-only programs
+```
+
+Name several sets at once, or `all`. The Launcher is fuzzel once **tools** is
+installed, and wofi before. Program names differ between distributions and a
+few programs are missing from Alpine and Arch; the script installs what each has
+and lists what it could not. X11 programs run from the menu and from the first
+terminal alike, since the session sets `DISPLAY`; Xwayland starts with the first
+one, which takes a few seconds. SDL games are told to use Wayland, and
+`/usr/games`, where Devuan puts games, is on `PATH`.
+
+Two caveats worth knowing before you start. It has been run on **amd64** and
+**arm64** guests — the packages exist for the other architectures in Devuan and
+may well work, but nobody has run them. And it has been run on **Devuan** (apt)
+and **Alpine** (apk); **Arch** (pacman) installs the same stack under the same
+names, and its packages resolve, but no one has run a session on it.
+
+### Programs that need root
+
+Menu entries that need root — Synaptic's, GParted's, anything whose
+launcher runs `pkexec` — open a small **Administrator password** terminal.
+Your password goes to `sudo`, the program starts as root on the desktop, and
+the terminal closes. A distro desktop would ask through polkit, but polkit
+only talks to an authentication agent registered for a login session, and
+there are none here, so the desktop puts its own `pkexec` first on `PATH`.
+Your account needs a `sudo` rule, as for `sudo` anywhere. If you run the
+desktop as root, the program starts straight away.
+
+### The GPU
+
+The desktop draws on the device's GPU when the guest has what that takes: the
+GPU device (`/dev/dri/renderD128`) and Mesa's Vulkan driver for it, with zink.
+One script installs them, with vulkaninfo, vkcube and the Mesa demos, adds a
+`gpu-run` command, and checks the result (Devuan, Alpine and Arch; arm64 and
+amd64 roots):
+
+```
+sudo sh /AOK/tools/setup-gpu.sh            # add --demos for glmark2
+sh /AOK/tools/setup-gpu.sh --check         # what works, without installing
+```
+
+With those, `start-wayland.sh` composites on the GPU, and Vulkan programs
+render on it and hand their frames over without copying — vkcube and the
+like need nothing set. If the compositor cannot use the GPU it says so and
+falls back to drawing in software, as it always has; `ISH_DISPLAY_GPU=0`
+keeps it in software from the start.
+
+On the GPU the app also takes the desktop's frames straight from the
+compositor, up to 60 a second, and sends it the keyboard, pointer, clipboard
+and window size the same way, so the VNC server has nothing to do and stops
+copying the screen. `ISH_DISPLAY_DIRECT=0` leaves all of that to VNC, as
+before.
+
+OpenGL programs still render in software by default: on this GPU zink offers
+only OpenGL 2.1 and OpenGL ES 2.0, where software rendering offers 4.5, so a
+program needing more would fail on the GPU instead of running slowly. Put one
+on the GPU with `gpu-run`, which suits older and simpler programs (glmark2
+runs about twenty times as fast):
+
+```
+gpu-run glmark2-wayland
+```
+
+`sudo sh /AOK/tools/setup-gpu.sh --gl-default` makes the GPU the desktop's
+default for every OpenGL program from its next session, and `--gl-software`
+puts it back. riscv64 and i386 guests have no Vulkan driver for the device and
+stay in software.
+
+### Games
+
+One script installs a set of free games tested here -- Freedoom (the free
+Doom, on Chocolate Doom), Beneath a Steel Sky (the freeware ScummVM
+adventure), Extreme Tux Racer, Warzone 2100, Armagetron Advanced, Chromium
+B.S.U., Blobby Volley 2, Neverball and Trigger Rally -- and sets each up to
+play sound through the app and to draw on the GPU where the GPU can (Devuan
+roots):
+
+```
+sudo sh /AOK/tools/setup-games.sh          # --minimal: Freedoom and Beneath a Steel Sky only
+sh /AOK/tools/setup-games.sh --check       # --software keeps them off the GPU
+```
+
+Start them from the desktop's menu, or by name in a terminal there
+(`freedoom1`, `freedoom2`, `sky`, `etr`, `warzone2100`, `armagetronad`,
+`chromium-bsu`, `blobby`, `neverball`, `trigger-rally`). Each goes through `/usr/local/bin/aok-sdl-game`, and
+`/etc/aok-games.conf` lists the ones that draw on the GPU. Doom's keys: the
+arrow keys move and turn, Ctrl fires, Space opens doors, Shift runs, Alt with
+the arrows strafes, 1-7 pick a weapon, Tab shows the map and Esc the menu. In
+Beneath a Steel Sky, left-click walks and looks at things, right-click uses
+them, and F5 opens the menu.
+
+You may also come across `docs/historical/wayland_workspace_plan.md` in the project's design
 docs. That is the forward design document this applet came out of; where it and
 the shipped applet disagree, the applet is right.
 
@@ -141,7 +339,8 @@ whitespace, so a filename with spaces in it needs no quoting here — but it mus
 be **absolute**. A relative path has no meaning by the time the request reaches
 the app: the guest's working directory is not the app's, and the process may be
 gone before the window appears. `motepad` and the `ws-*` launchers resolve yours
-for you.
+for you. The one exception is the video player, which also takes an `http://`
+or `https://` address (`open videoplayer https://…/live.m3u8`).
 
 The file is `0666` and owned by root — unlike `/proc/ish/roots`, which is
 `0644`. Reading *and writing* work for any uid, and that asymmetry is
@@ -155,6 +354,51 @@ so the presenting is handed to the main queue and the write returns — and it h
 to, because blocking a guest write on the UI queue is how you deadlock a
 terminal that is itself being drawn by that UI. If Workspace goes away between
 your write and the main thread getting to it, the request is dropped.
+
+## `/proc/ish/applets`: what is open
+
+The applets are not processes, and `ps`, `top`, `htop` and
+[`ktop`](ktop) do not show them. File Manager, MotePad, LLM Chat, Music,
+Settings, the Wayland display and the rest are iOS interface running inside
+the app. They have no pid, no address space, and nothing a signal could reach.
+A guest process shows up in those tools because it *is* one. Giving an applet a
+made-up pid would put an entry in every process list that `kill -9` could not
+stop, which no real system does, and every tool would pass the lie along.
+What a guest runs *inside* a terminal window is a process, and it shows up as
+usual.
+
+To see which applets are open, read `/proc/ish/applets`:
+
+```sh
+$ cat /proc/ish/applets
+ID TOOL DESKTOP STATE AGE TITLE
+3 workspaces * shown 54 Desktops
+5 clock 1 shown 3 Clock
+6 motepad 1 shown 2 MotePad
+7 audio 1 front 1 Music
+```
+
+Switch to Desktop 2 and the three on Desktop 1 read `hidden`. The Desktops
+applet stays `shown`, because every Desktop shares it.
+
+One line per applet, in the order they were opened:
+
+- `ID` is a number no other window this run has had, so two reads can be
+  matched up. It does not survive a relaunch.
+- `TOOL` is the name `/proc/ish/workspace` uses for it.
+- `DESKTOP` is numbered as the Desktops applet numbers them, from 1. `*` marks
+  the Launcher and the Desktops applet, which every Desktop shares.
+- `STATE` is `front` for the window on top of the Desktop you are looking at,
+  `shown` for the rest of what is on screen, and `hidden` for one open on
+  another Desktop.
+- `AGE` is seconds since the window opened.
+- `TITLE` is the window's title and runs to the end of the line, because
+  titles have spaces in them. `awk '{print $2}'` gets the tools.
+
+Terminal windows are not listed, because their programs are already in `ps`.
+With nothing open, or with no Workspace at all (a plain terminal, or the
+command-line build), the file is the header alone. It is read-only. Closing an
+applet is done on screen, not with a signal.
 
 ---
 

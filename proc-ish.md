@@ -5,15 +5,95 @@ the host device, your settings, the JIT's state. It is AOK's own addition to
 procfs; nothing on real Linux has it.
 
 ```sh
-cat /proc/ish/version        # iSH-AOK 1.3 (553)
+cat /proc/ish/version        # iSH-AOK 1.3 (556)
 cat /proc/ish/host_info      # the Mac or iPad underneath: OS, release, hardware
 cat /proc/ish/ips            # this device's network interfaces
 cat /proc/ish/colors         # the 16 ANSI colours, drawn -- a quick theme check
 cat /proc/ish/BAT0_capacity  # battery charge, 0-100
 cat /proc/ish/BAT0_status    # Charging / Discharging / Full
 cat /proc/ish/BAT0           # both of those plus low-power mode, one per line
+cat /proc/ish/thermal_state  # nominal / fair / serious / critical
+cat /proc/ish/timezone       # the device's time zone, e.g. Europe/London
 cat /proc/ish/UIDevice       # the UIDevice the app sees: model, OS, orientation
+cat /proc/ish/applets        # the Workspace applets that are open
+cat /proc/ish/arch           # every process's guest architecture, one line each
+cat /proc/ish/host_ports     # Mach port usage -- a leak diagnostic
 ```
+
+The Workspace applets are app interface, not processes, so `ps` and `top` do
+not show them. `applets` lists them instead: see
+[workspace.md](Workspace#procishapplets-what-is-open).
+
+## Every process's architecture, and who may ask
+
+AOK runs four guest architectures plus native host code at once, and `arch`
+says which is which:
+
+```sh
+$ cat /proc/ish/arch
+PID ARCH
+1 aarch64
+842 aarch64(n)
+917 x86_64
+```
+
+One line per process (the thread-group leader): the machine name
+`uname` reports inside it; for a program compiled into iSH-AOK and running as
+host code, the host's machine marked `(n)` — `aarch64(n)` on every Apple
+device (see [native-programs.md](Native-Programs)); or `-`
+for a task caught without an address space. A zombie is listed with what it
+ran when it began to exit, until it is reaped; before 557 zombies were left
+out, and `ktop` showed `?` for them. This
+exists because [ktop](ktop)'s ARCH column used to read the ELF header
+behind `/proc/<pid>/exe`, and since another user's process became off-limits
+to inspect (below), that returned "?" for anything not your own — real Linux
+has no equivalent because it runs one architecture, so there was nowhere to
+borrow the idea from.
+
+**Another user's process is not yours to inspect**, the same way it is not on
+Linux: `ptrace_may_access()` gates `/proc/<pid>/maps`, `smaps`, `mem`,
+`environ`, `auxv`, `cwd`, `root`, `exe`, `fd`, `fdinfo` and `io`, and
+`PTRACE_ATTACH`/`PTRACE_SEIZE`, on the caller's ids matching the target's real,
+effective and saved ids, the target being dumpable, or the caller holding
+`CAP_SYS_PTRACE` — a thread of your own process may always look. `status`,
+`stat`, `cmdline` and `comm` stay public, which is what `arch` relies on. A
+process that calls `PR_SET_DUMPABLE(0)` (as `ssh-agent` and `sshd` do, to keep
+its memory away from the user's other processes) or that ran a set-id exec is
+undumpable and gated even for its own uid.
+
+`host_ports` is a different kind of diagnostic, for developers rather than
+day-to-day use: the number of Mach ports this process holds and how many are
+dead names (a right to something that no longer exists — a thread that already
+exited, typically). iOS kills the app outright at a per-process port limit;
+this file is how you catch a leak before that happens rather than after. A
+host with no Mach ports (the Linux CLI build) says so.
+
+## Battery, heat and the time zone
+
+The `BAT0` files are AOK's own, older than the standard ones, and they keep
+their format: the charge has two decimals (`83.00`). With no battery to report
+— a Mac without one, or the command-line build — the state reads `Unknown` and
+the charge is negative.
+
+**Linux tools look in `/sys/class/power_supply` instead**, and the battery is
+there too: `BAT0` with `capacity`, `status`, `present`, `type` and `uevent`,
+and an `AC` adapter whose `online` says whether it is plugged in. That is where
+waybar's battery module and btop look for it. Only what iOS reports is
+published — a percentage and a charging state. There are no energy, voltage,
+current or time-left files, because iOS has no such figures, and a number made
+up to fill a file is worse than no file; htop's battery meter needs one of them
+and shows N/A. With no battery, the directory is empty, as it is on a Linux
+machine without one.
+
+`thermal_state` is iOS's own coarse reading of how hot the device is running:
+`nominal`, `fair`, `serious` or `critical`. iOS gives no temperature, so there
+is none here. The command-line build has nothing to ask and says `unknown`.
+
+`timezone` is the device's IANA zone name — the name to find under
+`/usr/share/zoneinfo`. The guest's clock follows it; see
+[roots.md](Roots#the-time-zone-following-the-device). The command-line build
+reports the host's zone, read from its `/etc/localtime`, and an empty line if
+it cannot tell.
 
 ## Your settings, from the guest
 
@@ -108,8 +188,10 @@ diagnostics — nothing here changes behaviour except `swap`, and then only on a
 build that offered guest control.
 
 ```sh
-cat /proc/ish/swap        # the swap area: capacity, use, and why it refuses work
-cat /proc/ish/mem_guard   # the jetsam guard: what it sees and whether it is refusing
+cat /proc/ish/swap          # the swap area: capacity, use, why it refuses
+cat /proc/ish/mem_guard     # the jetsam guard: what it sees, what it refuses
+cat /proc/ish/zswap         # compressed memory: what it holds, flash it saved
+cat /proc/ish/mem_compress  # what compressing a given process would buy
 ```
 
 `swap` is the pager's whole state in one screen. The lines worth knowing:
@@ -126,6 +208,29 @@ cat /proc/ish/mem_guard   # the jetsam guard: what it sees and whether it is ref
 | `direct_reclaim` | bytes freed for an allocation that would otherwise have failed |
 | `alloc_failures` / `no_area` | evictions refused because the area is full, or absent |
 | `io_errors` | failed reads or writes against the area |
+
+`zswap` is the compressed tier — see [swap.md](Swap) for what it is and how
+to turn it on. It answers "did it actually do anything", which a passing swap
+test does not:
+
+| line | what it tells you |
+|---|---|
+| `on` / `cap` | whether there is a pool, and how big you asked for |
+| `objects` | frames held compressed right now |
+| `pool` / `stored` / `original` | what it occupies, the compressed bytes in it, and what those frames used to occupy — `original` over `stored` is the ratio you are getting |
+| `stores` / `loads` | frames kept in RAM, and faults served back out of it |
+| `declined` | frames that would not compress, or arrived with the pool full, so they went to flash |
+| `flash NOT written` | the wear saving, and it comes off the 24-hour write budget |
+
+`mem_compress` is a measurement rather than a report: write a pid to it and it
+walks that process's resident pages and says what compressing them would save,
+at what cost per page. It exists because the host already compresses idle
+memory for free — but that does not move `phys_footprint`, the ledger iOS kills
+on, so only compression AOK does itself can help.
+
+```sh
+echo $$ > /proc/ish/mem_compress && cat /proc/ish/mem_compress
+```
 
 `mem_guard` answers the question "why did that allocation fail?". It prints the
 machine's memory, this process's own ceiling and headroom, the system pressure
